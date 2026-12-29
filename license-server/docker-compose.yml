@@ -1,0 +1,17 @@
+services:
+  kuncipdf-server:
+    build: .
+    container_name: kuncipdf-license-server
+    restart: unless-stopped
+    env_file:
+      - .env
+    ports:
+      - "127.0.0.1:3080:3080"
+    volumes:
+      - ./data:/app/data
+      - ../signing-keys/vendor-private.key:/run/secrets/vendor-private.key:ro
+    environment:
+      - HOST=0.0.0.0
+      - PORT=3080
+      - VENDOR_PRIVATE_KEY_PATH=/run/secrets/vendor-private.key
+      - DATA_FILE=/app/data/licenses.json

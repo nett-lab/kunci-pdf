@@ -376,7 +376,7 @@ export const SettingsLicenseView: React.FC = () => {
                   type="text"
                   value={updateSource}
                   onChange={(e) => setUpdateSource(e.target.value)}
-                  placeholder="Contoh: username-anda/kunci-pdf atau https://domain.id/latest.json"
+                  placeholder="Default: nett-lab/kunci-pdf (atau https://pdf.idasyari.web.id/latest.json)"
                   className="w-full h-9 px-3 rounded-md bg-surface border border-border-strong font-mono text-xs text-ink-primary focus:border-accent focus:outline-none"
                 />
               </div>
@@ -522,16 +522,16 @@ export const SettingsLicenseView: React.FC = () => {
               <div className="p-4 rounded-lg border border-border space-y-3">
                 <div className="flex items-center gap-2 text-sm font-semibold text-ink-primary">
                   <KeyRound className="w-4 h-4 text-accent" />
-                  <span>Aktivasi Online (Server Perusahaan)</span>
+                  <span>Aktivasi Online (Instan)</span>
                 </div>
                 <p className="text-xs text-ink-secondary">
-                  Hanya mengirim License Key dan hash HWID saat tombol ditekan melalui HTTPS. Tidak ada data dokumen yang dikirim.
+                  Terhubung ke server resmi <code className="font-mono">pdf.idasyari.web.id</code> melalui HTTPS. Hanya mengirim License Key dan hash HWID saat tombol ditekan; tidak ada data dokumen yang dikirim.
                 </p>
                 <input
                   type="text"
                   value={licenseKey}
                   onChange={(e) => setLicenseKey(e.target.value)}
-                  placeholder="Contoh: KPDF-PRO-2026-0001"
+                  placeholder="Contoh: KPDF-PRO-XXXX-XXXX-XXXX"
                   className="w-full h-9 px-3 rounded-md bg-surface border border-border-strong font-mono text-xs text-ink-primary focus:border-accent focus:outline-none"
                 />
 
@@ -542,15 +542,15 @@ export const SettingsLicenseView: React.FC = () => {
                     className="text-[11px] text-accent hover:underline"
                   >
                     {showEndpoint
-                      ? "Sembunyikan URL server aktivasi"
-                      : "Atur URL server aktivasi HTTPS (POST /v1/activations)"}
+                      ? "Sembunyikan URL server aktivasi kustom"
+                      : "Ubah URL server aktivasi (default: pdf.idasyari.web.id)"}
                   </button>
                   {showEndpoint && (
                     <input
                       type="url"
                       value={endpointUrl}
                       onChange={(e) => setEndpointUrl(e.target.value)}
-                      placeholder="https://lisensi.perusahaan.co.id/v1/activations"
+                      placeholder="https://pdf.idasyari.web.id/v1/activations"
                       className="mt-1.5 w-full h-8 px-2.5 rounded-md bg-surface border border-border-strong text-xs text-ink-primary"
                     />
                   )}

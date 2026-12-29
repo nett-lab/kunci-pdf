@@ -1,0 +1,14 @@
+{
+  "name": "kuncipdf-license-server",
+  "version": "1.0.0",
+  "private": true,
+  "type": "module",
+  "description": "Server Aktivasi Online, Portal Admin Lisensi, dan Halaman Publik KunciPDF (pdf.idasyari.web.id)",
+  "scripts": {
+    "start": "node server.mjs",
+    "test": "node tests/server.test.mjs"
+  },
+  "engines": {
+    "node": ">=18.0.0"
+  }
+}

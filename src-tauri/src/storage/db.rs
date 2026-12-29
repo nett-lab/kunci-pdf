@@ -698,7 +698,7 @@ impl Storage {
             )
             .unwrap_or_else(|_| {
                 option_env!("KUNCIPDF_UPDATE_REPO")
-                    .unwrap_or("")
+                    .unwrap_or(crate::updater::DEFAULT_UPDATE_SOURCE)
                     .to_string()
             });
 

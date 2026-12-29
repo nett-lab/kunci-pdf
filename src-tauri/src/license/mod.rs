@@ -22,10 +22,10 @@ pub const TRIAL_MAX_FILES: usize = 20;
 ///   `license-signer keygen ./signing-keys`
 /// Keep `vendor-private.key` strictly offline and gitignored!
 pub const EMBEDDED_PUBLIC_KEY: [u8; 32] = [
-    0xB6, 0x33, 0x7A, 0x71, 0xAD, 0x4E, 0xA8, 0xFA,
-    0xC4, 0x4B, 0x62, 0x2F, 0x3B, 0x5D, 0x57, 0x8F,
-    0x76, 0x51, 0x25, 0xB8, 0xF1, 0xDF, 0x53, 0xCD,
-    0xEA, 0xAF, 0x46, 0x99, 0xB8, 0x9F, 0xAD, 0x61,
+    0x5E, 0xD2, 0x73, 0x31, 0x26, 0xC0, 0x24, 0x4F,
+    0xA9, 0x15, 0x6A, 0xB2, 0x06, 0xF8, 0xBE, 0xD3,
+    0x9E, 0x41, 0x44, 0x49, 0x4B, 0x6B, 0x07, 0xF7,
+    0x5F, 0xE0, 0x43, 0x4F, 0x5B, 0x34, 0x6C, 0xEB,
 ];
 
 fn embedded_verifying_key() -> AppResult<VerifyingKey> {
@@ -319,10 +319,20 @@ struct OnlineActivationResponse {
     license_token: String,
 }
 
+pub const DEFAULT_ACTIVATION_ENDPOINT: &str = "https://pdf.idasyari.web.id/v1/activations";
+
+#[derive(Debug, Deserialize)]
+#[serde(rename_all = "camelCase")]
+struct OnlineActivationErrorResponse {
+    code: Option<String>,
+    error: Option<String>,
+}
+
 /// Online Activation:
-/// Sends ONLY `{ licenseKey, hwidDisplay, hwidComponents, appVersion }` to the configured
-/// activation server endpoint over HTTPS, then verifies the returned Ed25519-signed `.lic`
-/// token using the embedded public key before saving via Windows DPAPI.
+/// Sends ONLY `{ licenseKey, hwidDisplay, hwidComponents, appVersion }` to the official
+/// activation server (`https://pdf.idasyari.web.id/v1/activations` by default, or custom URL)
+/// over HTTPS, then verifies the returned Ed25519-signed `.lic` token using the embedded
+/// public key before saving via Windows DPAPI.
 ///
 /// The shipped binary NEVER embeds a private signing key.
 pub fn activate_online(
@@ -335,7 +345,7 @@ pub fn activate_online(
         return Err(AppError::license(
             "LICENSE_KEY_INVALID",
             "Format License Key tidak valid.",
-            "Masukkan License Key resmi (contoh: KPDF-PRO-XXXX-XXXX).",
+            "Masukkan License Key resmi (contoh: KPDF-PRO-XXXX-XXXX-XXXX).",
         ));
     }
 
@@ -343,15 +353,12 @@ pub fn activate_online(
         .map(str::trim)
         .filter(|u| !u.is_empty())
         .or_else(|| option_env!("KUNCIPDF_ACTIVATION_URL").filter(|u| !u.is_empty()))
-        .ok_or_else(|| {
-            AppError::license(
-                "ACTIVATION_SERVER_NOT_CONFIGURED",
-                "URL server aktivasi online belum diatur pada build ini.",
-                "Masukkan URL server aktivasi perusahaan pada kolom opsi server, atau gunakan Aktivasi Offline (.req -> .lic) menggunakan tool license-signer.",
-            )
-        })?;
+        .unwrap_or(DEFAULT_ACTIVATION_ENDPOINT);
 
-    if !url.starts_with("https://") && !url.starts_with("http://localhost") && !url.starts_with("http://127.0.0.1") {
+    if !url.starts_with("https://")
+        && !url.starts_with("http://localhost")
+        && !url.starts_with("http://127.0.0.1")
+    {
         return Err(AppError::license(
             "ACTIVATION_URL_INSECURE",
             "Server aktivasi online wajib menggunakan protokol HTTPS yang aman.",
@@ -367,17 +374,36 @@ pub fn activate_online(
         app_version: env!("CARGO_PKG_VERSION").to_string(),
     };
 
-    let resp = ureq::post(url)
+    let resp = match ureq::post(url)
         .set("Content-Type", "application/json")
         .set("User-Agent", concat!("KunciPDF/", env!("CARGO_PKG_VERSION")))
         .send_json(serde_json::to_value(&body).unwrap())
-        .map_err(|e| {
-            AppError::license(
+    {
+        Ok(r) => r,
+        Err(ureq::Error::Status(code, response)) => {
+            if let Ok(err_json) = response.into_json::<OnlineActivationErrorResponse>() {
+                if let Some(msg) = err_json.error {
+                    return Err(AppError::license(
+                        err_json.code.unwrap_or_else(|| format!("HTTP_{code}")),
+                        msg,
+                        "Periksa kembali License Key Anda atau hubungi admin di pdf.idasyari.web.id.",
+                    ));
+                }
+            }
+            return Err(AppError::license(
+                format!("HTTP_{code}"),
+                format!("Server aktivasi menolak permintaan (HTTP {code})."),
+                "Periksa kembali License Key Anda atau gunakan Aktivasi Offline (.req / .lic).",
+            ));
+        }
+        Err(ureq::Error::Transport(t)) => {
+            return Err(AppError::license(
                 "ACTIVATION_NETWORK_ERROR",
-                format!("Gagal menghubungi server aktivasi: {e}"),
-                "Periksa koneksi internet dan URL server aktivasi, atau gunakan Aktivasi Offline (.req / .lic).",
-            )
-        })?;
+                format!("Tidak dapat terhubung ke server aktivasi ({url}): {t}"),
+                "Pastikan koneksi internet aktif dan server pdf.idasyari.web.id dapat diakses, atau gunakan Aktivasi Offline (.req / .lic).",
+            ));
+        }
+    };
 
     let parsed: OnlineActivationResponse = resp.into_json().map_err(|e| {
         AppError::license(

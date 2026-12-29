@@ -15,6 +15,7 @@ use std::sync::Arc;
 use std::time::{Duration, Instant};
 
 pub const CURRENT_VERSION: &str = env!("CARGO_PKG_VERSION");
+pub const DEFAULT_UPDATE_SOURCE: &str = "nett-lab/kunci-pdf";
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
@@ -199,6 +200,26 @@ fn extract_sha256_from_digest(digest: Option<&str>) -> Option<String> {
     }
 }
 
+fn parse_sha256_for_asset(text: &str, asset_name: &str) -> Option<String> {
+    let target = asset_name.to_lowercase();
+    for line in text.lines() {
+        let trimmed = line.trim();
+        if trimmed.is_empty() {
+            continue;
+        }
+        let mut parts = trimmed.split_whitespace();
+        let first = parts.next()?;
+        let rest = parts.next().map(|s| s.trim_start_matches('*').to_lowercase());
+        if first.len() == 64 && first.chars().all(|c| c.is_ascii_hexdigit()) {
+            // Single-hash `.sha256` file or matching filename entry in `checksums.sha256`
+            if rest.is_none() || rest.as_deref() == Some(target.as_str()) {
+                return Some(first.to_lowercase());
+            }
+        }
+    }
+    None
+}
+
 fn choose_windows_exe_asset(assets: &[GitHubAsset], prefer_standalone: bool) -> Option<&GitHubAsset> {
     let exe_assets: Vec<&GitHubAsset> = assets
         .iter()
@@ -251,13 +272,23 @@ pub fn check_for_updates(
         req = req.set("Accept", "application/vnd.github+json");
     }
 
-    let resp = req.call().map_err(|e| {
-        AppError::new(
-            "UPDATE_CHECK_FAILED",
-            format!("Tidak dapat memeriksa pembaruan: {e}"),
-            Some("Pastikan koneksi internet aktif dan nama repositori GitHub sudah benar serta memiliki rilis (Release) publik."),
-        )
-    })?;
+    let resp = match req.call() {
+        Ok(r) => r,
+        Err(ureq::Error::Status(404, _)) if is_github_api => {
+            return Err(AppError::new(
+                "UPDATE_NO_RELEASE_YET",
+                "Belum ada rilis (Release) publik yang dipublikasikan di repositori GitHub.",
+                Some("Publikasikan rilis pertama di GitHub Releases (misal tag v1.0.1 beserta file .exe) agar pengguna menerima notifikasi pembaruan."),
+            ));
+        }
+        Err(e) => {
+            return Err(AppError::new(
+                "UPDATE_CHECK_FAILED",
+                format!("Tidak dapat memeriksa pembaruan: {e}"),
+                Some("Pastikan koneksi internet aktif dan repositori GitHub bersifat publik serta memiliki Release."),
+            ));
+        }
+    };
 
     if is_github_api {
         let rel: GitHubRelease = resp.into_json().map_err(|e| {
@@ -287,7 +318,28 @@ pub fn check_for_updates(
 
         let lower_name = asset.name.to_lowercase();
         let is_installer = lower_name.contains("setup") || lower_name.contains("installer");
-        let sha256 = extract_sha256_from_digest(asset.digest.as_deref());
+        let mut sha256 = extract_sha256_from_digest(asset.digest.as_deref());
+
+        // Fallback: if release includes a `checksums.sha256` or `<asset>.sha256` file, fetch and parse it
+        if sha256.is_none() {
+            let sha_asset = rel.assets.iter().find(|a| {
+                let n = a.name.to_lowercase();
+                n == format!("{lower_name}.sha256")
+                    || n == "checksums.sha256"
+                    || n == "sha256sums.txt"
+            });
+            if let Some(sa) = sha_asset {
+                if let Ok(r) = agent
+                    .get(&sa.browser_download_url)
+                    .set("User-Agent", concat!("KunciPDF/", env!("CARGO_PKG_VERSION")))
+                    .call()
+                {
+                    if let Ok(txt) = r.into_string() {
+                        sha256 = parse_sha256_for_asset(&txt, &asset.name);
+                    }
+                }
+            }
+        }
 
         let notes = rel
             .body
@@ -683,5 +735,21 @@ mod tests {
         let (u3, gh3) = resolve_update_endpoint("https://dl.kuncipdf.id/latest.json").unwrap();
         assert!(!gh3);
         assert_eq!(u3, "https://dl.kuncipdf.id/latest.json");
+    }
+
+    #[test]
+    fn parses_checksums_sha256_file() {
+        let h1 = "a".repeat(64);
+        let h2 = "b".repeat(64);
+        let content = format!("{h1}  kuncipdf.exe\n{h2}  KunciPDF_1.0.1_x64-setup.exe\n");
+        assert_eq!(
+            parse_sha256_for_asset(&content, "kuncipdf.exe").as_deref(),
+            Some(h1.as_str())
+        );
+        assert_eq!(
+            parse_sha256_for_asset(&content, "KunciPDF_1.0.1_x64-setup.exe").as_deref(),
+            Some(h2.as_str())
+        );
+        assert_eq!(parse_sha256_for_asset(&content, "other.exe"), None);
     }
 }

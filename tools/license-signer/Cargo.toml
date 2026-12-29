@@ -1,0 +1,13 @@
+[package]
+name = "license-signer"
+version = "1.0.0"
+edition = "2021"
+description = "Vendor-only CLI for generating Ed25519 keys and signing KunciPDF .req files into .lic files"
+
+[dependencies]
+base64 = "0.22"
+ed25519-dalek = { version = "2.1", features = ["rand_core"] }
+rand = "0.8"
+serde = { version = "1", features = ["derive"] }
+serde_json = "1"
+time = { version = "0.3", features = ["formatting"] }
